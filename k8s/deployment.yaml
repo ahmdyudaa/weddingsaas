@@ -1,0 +1,441 @@
+# Kubernetes Deployment Configuration for Wedding SaaS
+# This directory contains all Kubernetes manifests for deploying Wedding SaaS
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: wedding-saas
+  labels:
+    name: wedding-saas
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wedding-saas-config
+  namespace: wedding-saas
+data:
+  NODE_ENV: "production"
+  PORT: "3000"
+  NEXTAUTH_URL: "https://your-domain.com"
+  FROM_EMAIL: "noreply@your-domain.com"
+  UPLOAD_MAX_SIZE: "10485760"
+  ALLOWED_FILE_TYPES: "image/jpeg,image/png,image/webp,video/mp4"
+  AWS_REGION: "us-east-1"
+  ALLOWED_ORIGINS: "https://your-domain.com,https://www.your-domain.com"
+  RATE_LIMIT_MAX: "100"
+  RATE_LIMIT_WINDOW: "900000"
+  CLEANUP_ENABLED: "true"
+  CLEANUP_SCHEDULE: "0 2 * * *"
+  CLEANUP_RETENTION_DAYS: "30"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: wedding-saas-secrets
+  namespace: wedding-saas
+type: Opaque
+stringData:
+  DATABASE_URL: "postgresql://username:password@postgres:5432/wedding_saas"
+  NEXTAUTH_SECRET: "your-super-secret-key-32-characters"
+  GOOGLE_CLIENT_ID: "your-google-client-id"
+  GOOGLE_CLIENT_SECRET: "your-google-client-secret"
+  FACEBOOK_CLIENT_ID: "your-facebook-app-id"
+  FACEBOOK_CLIENT_SECRET: "your-facebook-app-secret"
+  RESEND_API_KEY: "your-resend-api-key"
+  WHATSAPP_TOKEN: "your-whatsapp-token"
+  WHATSAPP_PHONE_NUMBER_ID: "your-phone-number-id"
+  AWS_ACCESS_KEY_ID: "your-aws-access-key"
+  AWS_SECRET_ACCESS_KEY: "your-aws-secret-key"
+  AWS_BUCKET_NAME: "wedding-saas-uploads"
+  STRIPE_PUBLISHABLE_KEY: "pk_live_your_stripe_publishable_key"
+  STRIPE_SECRET_KEY: "sk_live_your_stripe_secret_key"
+  STRIPE_WEBHOOK_SECRET: "whsec_your_webhook_secret"
+  REDIS_URL: "redis://redis:6379"
+  SENTRY_DSN: "your-sentry-dsn"
+  ANALYTICS_ID: "your-analytics-id"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wedding-saas-app
+  namespace: wedding-saas
+  labels:
+    app: wedding-saas-app
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: wedding-saas-app
+  template:
+    metadata:
+      labels:
+        app: wedding-saas-app
+    spec:
+      containers:
+      - name: wedding-saas
+        image: your-registry.com/wedding-saas:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 3000
+        env:
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: wedding-saas-secrets
+              key: DATABASE_URL
+        - name: NEXTAUTH_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: wedding-saas-secrets
+              key: NEXTAUTH_SECRET
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: wedding-saas-secrets
+              key: REDIS_URL
+        envFrom:
+        - configMapRef:
+            name: wedding-saas-config
+        - secretRef:
+            name: wedding-saas-secrets
+        resources:
+          requests:
+            memory: "512Mi"
+            cpu: "250m"
+          limits:
+            memory: "1Gi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /api/health
+            port: 3000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 2
+        volumeMounts:
+        - name: uploads
+          mountPath: /app/public/uploads
+        - name: logs
+          mountPath: /app/logs
+      volumes:
+      - name: uploads
+        persistentVolumeClaim:
+          claimName: wedding-saas-uploads-pvc
+      - name: logs
+        persistentVolumeClaim:
+          claimName: wedding-saas-logs-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wedding-saas-service
+  namespace: wedding-saas
+  labels:
+    app: wedding-saas-app
+spec:
+  selector:
+    app: wedding-saas-app
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 3000
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: wedding-saas
+  labels:
+    app: postgres
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:15-alpine
+        ports:
+        - containerPort: 5432
+        env:
+        - name: POSTGRES_DB
+          value: "wedding_saas"
+        - name: POSTGRES_USER
+          value: "wedding_user"
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-secret
+              key: password
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "1Gi"
+            cpu: "500m"
+        volumeMounts:
+        - name: postgres-storage
+          mountPath: /var/lib/postgresql/data
+        livenessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - wedding_user
+            - -d
+            - wedding_saas
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - wedding_user
+            - -d
+            - wedding_saas
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      volumes:
+      - name: postgres-storage
+        persistentVolumeClaim:
+          claimName: postgres-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: wedding-saas
+  labels:
+    app: postgres
+spec:
+  selector:
+    app: postgres
+  ports:
+  - protocol: TCP
+    port: 5432
+    targetPort: 5432
+  type: ClusterIP
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: wedding-saas
+  labels:
+    app: redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+      - name: redis
+        image: redis:7-alpine
+        ports:
+        - containerPort: 6379
+        command: ["redis-server", "--appendonly", "yes"]
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "50m"
+          limits:
+            memory: "256Mi"
+            cpu: "100m"
+        volumeMounts:
+        - name: redis-storage
+          mountPath: /data
+        livenessProbe:
+          exec:
+            command:
+            - redis-cli
+            - ping
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          exec:
+            command:
+            - redis-cli
+            - ping
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      volumes:
+      - name: redis-storage
+        persistentVolumeClaim:
+          claimName: redis-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: wedding-saas
+  labels:
+    app: redis
+spec:
+  selector:
+    app: redis
+  ports:
+  - protocol: TCP
+    port: 6379
+    targetPort: 6379
+  type: ClusterIP
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: wedding-saas-ingress
+  namespace: wedding-saas
+  annotations:
+    kubernetes.io/ingress.class: "nginx"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    nginx.ingress.kubernetes.io/rate-limit: "100"
+    nginx.ingress.kubernetes.io/rate-limit-window: "1m"
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+spec:
+  tls:
+  - hosts:
+    - your-domain.com
+    - www.your-domain.com
+    secretName: wedding-saas-tls
+  rules:
+  - host: your-domain.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: wedding-saas-service
+            port:
+              number: 80
+  - host: www.your-domain.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: wedding-saas-service
+            port:
+              number: 80
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wedding-saas-uploads-pvc
+  namespace: wedding-saas
+spec:
+  accessModes:
+  - ReadWriteMany
+  resources:
+    requests:
+      storage: 50Gi
+  storageClassName: nfs-client
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: wedding-saas-logs-pvc
+  namespace: wedding-saas
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: standard
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-pvc
+  namespace: wedding-saas
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 100Gi
+  storageClassName: standard
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-pvc
+  namespace: wedding-saas
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 10Gi
+  storageClassName: standard
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: postgres-secret
+  namespace: wedding-saas
+type: Opaque
+stringData:
+  password: "your-postgres-password"
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: wedding-saas-pdb
+  namespace: wedding-saas
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: wedding-saas-app
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: wedding-saas-hpa
+  namespace: wedding-saas
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: wedding-saas-app
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
