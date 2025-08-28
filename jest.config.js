@@ -35,15 +35,6 @@ const customJestConfig = {
     '!src/**/*.config.{js,jsx,ts,tsx}',
   ],
   
-  // Transform configuration
-  transform: {
-    '^.+\\.(js|jsx|ts|tsx)$': ['babel-jest', { presets: ['next/babel'] }],
-  },
-  
-  transformIgnorePatterns: [
-    '/node_modules/(?!next-auth|@auth/core|jose)',
-  ],
-
   // Setup files
   setupFiles: ['<rootDir>/jest.env.js'],
 }
