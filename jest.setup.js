@@ -15,21 +15,7 @@ jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 
-// Mock NextAuth
-jest.mock('next-auth/react', () => ({
-  useSession: () => ({
-    data: {
-      user: {
-        id: 'test-user-id',
-        email: 'test@example.com',
-        name: 'Test User',
-      },
-    },
-    status: 'authenticated',
-  }),
-  signIn: jest.fn(),
-  signOut: jest.fn(),
-}))
+// next-auth/react is now mocked in individual tests where needed
 
 // Mock Prisma Client
 jest.mock('@prisma/client', () => ({
@@ -53,6 +39,12 @@ jest.mock('@prisma/client', () => ({
       create: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
+    },
+    transaction: {
+      findUnique: jest.fn(),
+      findFirst: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
     },
     analytics: {
       findMany: jest.fn(),

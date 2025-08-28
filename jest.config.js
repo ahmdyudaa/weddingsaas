@@ -19,6 +19,9 @@ const customJestConfig = {
   // Module name mapping for path aliases
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
+    '^next-auth/react$': '<rootDir>/src/__mocks__/next-auth-react.ts',
+    '^next-auth$': '<rootDir>/src/__mocks__/next-auth.ts',
+    '^@auth/prisma-adapter$': '<rootDir>/src/__mocks__/auth-prisma-adapter.ts',
   },
   
   // Test file patterns
